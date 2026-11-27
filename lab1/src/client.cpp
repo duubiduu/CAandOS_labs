@@ -310,8 +310,7 @@ private:
             if (pending_op_ == PendingOp::QUIT) {
                 running_ = false;
             } else {
-                handle_error("Сервер отключился", true);
-            }
+            handle_error("Сервер отключился", true);
         }
     }
 
@@ -364,11 +363,7 @@ private:
         drain_server_lines();
 
         if (running_ && server_eof) {
-            if (pending_op_ == PendingOp::QUIT) {
-                running_ = false;
-            } else {
-                handle_error("Сервер отключился", true);
-            }
+            handle_error("Сервер отключился", true);
         }
     }
 
