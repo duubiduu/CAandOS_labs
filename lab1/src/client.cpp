@@ -307,9 +307,6 @@ private:
         }
 
         if (running_ && (revents & POLLHUP) && !(revents & POLLIN)) {
-            if (pending_op_ == PendingOp::QUIT) {
-                running_ = false;
-            } else {
             handle_error("Сервер отключился", true);
         }
     }
