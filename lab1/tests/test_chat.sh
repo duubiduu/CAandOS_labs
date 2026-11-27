@@ -110,11 +110,11 @@ PIDS_TO_KILL+=("${PID_B}")
 wait_for_grep "${LOG_A}" "\[OK\] Подключено"
 wait_for_grep "${LOG_B}" "\[OK\] Подключено"
 
-# Проверка отказа на дубликат ника, пока alice в сети
+# проверка отказа на дубликат ника, пока alice в сети
 DUP_OUT="$(./build/chat_client 127.0.0.1 "${PORT}" alice </dev/null 2>&1 || true)"
 check_text "Повторный вход с ником alice" "nickname_in_use" "${DUP_OUT}"
 
-# PING/PONG, двусторонний чат, неизвестная команда и слишком длинная строка
+# ping/pong, двусторонний чат, неизвестная команда и слишком длинная строка
 LONG_MSG="$(printf 'A%.0s' $(seq 1 1100))"
 echo "  Alice отправляет /ping, 'Привет, Боб!', /badcmd и строку длиной 1100 байт."
 printf "/ping\nПривет, Боб!\n/badcmd\n%s\n" "${LONG_MSG}" >&5
@@ -163,7 +163,7 @@ echo "  Завершён процесс клиента PID=${KILL_PID}; пров
 wait "${KILL_PID}" 2>/dev/null || true
 exec 7>&-
 
-# Сервер должен быть жив, очистить сессию и принять нового клиента с тем же ником
+# сервер должен быть жив, очистить сессию и принять нового клиента с тем же ником
 sleep 0.2
 kill -0 "${SERVER_PID}"
 AFTER_KILL="$(printf "/ping\n/quit\n" | ./build/chat_client 127.0.0.1 "${PORT}" killer 2>&1)"

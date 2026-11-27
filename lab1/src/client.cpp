@@ -22,7 +22,7 @@ namespace {
 
 volatile sig_atomic_t g_stop = 0;
 
-void handle_signal(int /*sig*/) noexcept {
+void handle_signal(int) noexcept {
     g_stop = 1;
 }
 
@@ -49,9 +49,6 @@ bool setup_signals() {
     return true;
 }
 
-// Состояния П1 (клиент) по диаграмме:
-// 1. созд. запроса -> 2. ожидает ответ -> 3. читает ответ -> 1. созд. запроса
-//                                            └-> 4. обработка ошибок -> 1. созд. запроса
 enum class ClientState {
     CREATE_REQUEST, // 1. созд. запроса
     WAIT_RESPONSE,  // 2. ожидает ответ
@@ -297,7 +294,7 @@ private:
 
     void handle_socket_events(short revents) {
         if (revents & (POLLERR | POLLNVAL)) {
-            handle_error("Ошибка сокета при обмене с сервером", true);
+            handle_error("Ошибка соединения", true);
             return;
         }
 
@@ -313,7 +310,7 @@ private:
             if (pending_op_ == PendingOp::QUIT) {
                 running_ = false;
             } else {
-                handle_error("Сервер неожиданно закрыл соединение", true);
+                handle_error("Сервер отключился", true);
             }
         }
     }
@@ -340,14 +337,13 @@ private:
             ssize_t n = ::recv(sock_.get(), buf, sizeof(buf), 0);
             if (n > 0) {
                 read_buf_.append(buf, static_cast<std::size_t>(n));
-                // Разбираем завершённые строки сразу после каждого чтения,
-                // чтобы поток большой истории (>64 КиБ) не переполнял буфер приёма.
+
                 drain_server_lines();
                 if (!running_) {
                     return;
                 }
                 if (read_buf_.size() > chat::kMaxBufferSize) {
-                    handle_error("Слишком длинная незавершённая строка от сервера", true);
+                    handle_error("Слишком длинный ответ сервера", true);
                     return;
                 }
             } else if (n == 0) {
@@ -371,7 +367,7 @@ private:
             if (pending_op_ == PendingOp::QUIT) {
                 running_ = false;
             } else {
-                handle_error("Сервер неожиданно закрыл соединение", true);
+                handle_error("Сервер отключился", true);
             }
         }
     }
@@ -405,7 +401,6 @@ private:
             arg = line.substr(sp + 1);
         }
 
-        // Асинхронные широковещательные события чата
         if (authenticated_ && cmd == "CHAT") {
             std::cout << arg << "\n" << std::flush;
             return;
@@ -463,7 +458,7 @@ private:
                     transition(ClientState::CREATE_REQUEST);
                     process_pending_stdin();
                 } else if (cmd == "OK_WARN") {
-                    handle_error("Сообщение доставлено, но не сохранено на диск (" + arg + ")", false);
+                    handle_error("Сообщение отправлено, но история не сохранена (" + arg + ")", false);
                 } else {
                     handle_error("Ожидался OK, получено: " + line, true);
                 }
@@ -592,11 +587,10 @@ private:
 
         int timeout_sec = (pending_op_ == PendingOp::HISTORY) ? 10 : 5;
         if (elapsed > timeout_sec) {
-            // Закрываем соединение при любом таймауте ответа, чтобы запоздавший пакет
-            // не был ошибочно принят за ответ на последующий запрос.
+
             handle_error("Таймаут ожидания ответа от сервера (" +
                              std::to_string(timeout_sec) +
-                             " с), соединение закрыто во избежание рассинхронизации",
+                             " с), соединение закрыто",
                          true);
         }
     }
@@ -622,7 +616,7 @@ private:
     std::string stdin_buf_;
 };
 
-} // namespace
+}
 
 int main(int argc, char* argv[]) {
     bool debug_fsm = false;

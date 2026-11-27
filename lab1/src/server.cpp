@@ -24,7 +24,7 @@ namespace {
 
 volatile sig_atomic_t g_stop = 0;
 
-void handle_signal(int /*sig*/) noexcept {
+void handle_signal(int) noexcept {
     g_stop = 1;
 }
 
@@ -51,9 +51,6 @@ bool setup_signals() {
     return true;
 }
 
-// Состояния П2 (сервер) по диаграмме:
-// 1. ожид. запрос -> 2.1. обработка запроса -> 3. отправка ответа -> 1. ожид. запрос
-// 1. ожид. запрос -> 2.2. ошибка -> 1. ожид. запрос
 enum class ServerState {
     WAIT_REQUEST,    // 1. ожид. запрос
     PROCESS_REQUEST, // 2.1. обработка запроса
@@ -441,8 +438,7 @@ private:
     }
 
     void pump_pending_history(ClientSession& client) {
-        // Подкачиваем историю в write_buf порциями до kMaxBufferSize (16 КиБ),
-        // оставляя запас в write_buf под системные/чатовые уведомления.
+
         while (!client.pending_history.empty() &&
                client.write_buf.size() < chat::kMaxBufferSize) {
             client.write_buf.append(client.pending_history.front());
@@ -523,7 +519,6 @@ private:
             arg = chat::trim(line.substr(sp + 1));
         }
 
-        // Базовый ping/pong доступен сразу после подключения
         if (cmd == "PING") {
             client.transition(ServerState::PROCESS_REQUEST, debug_fsm_);
             if (!client.enqueue("PONG")) {
@@ -589,8 +584,6 @@ private:
             bool saved = history_.add(formatted);
             broadcast_chat(formatted);
 
-            // Если запись в файл истории не удалась, явно уведомляем отправителя:
-            // сообщение доставлено активным участникам, но не сохранено на диск.
             if (!client.enqueue(saved ? "OK" : "OK_WARN history_save_failed")) {
                 return;
             }
@@ -696,7 +689,7 @@ private:
     bool debug_fsm_ = false;
 };
 
-} // namespace
+}
 
 int main(int argc, char* argv[]) {
     bool debug_fsm = false;

@@ -108,4 +108,4 @@ inline std::string current_timestamp() {
     return std::string(buf);
 }
 
-} // namespace chat
+}
