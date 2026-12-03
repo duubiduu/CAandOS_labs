@@ -1,95 +1,99 @@
 #include "blocking_queue.h"
+#include "filters.h"
 
-#include <algorithm>
-#include <chrono>
-#include <cstddef>
-#include <cstdint>
+#include <exception>
 #include <iostream>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
-struct Image {
-    int width = 0;
-    int height = 0;
-    int channels = 0;
-    std::vector<std::uint8_t> data;
-
-    bool empty() const;
-    std::size_t index(int row, int col) const;
-    static Image createEmpty(int width, int height, int channels);
-};
-
-Image loadImage(const std::string& path);
-void saveImagePng(const std::string& path, const Image& image);
-
-enum class FilterType {
-    Grayscale,
-    Invert,
-    BoxBlur
-};
-
-void applyGrayscale(const Image& source, Image& result, int startRow, int endRow);
-void applyInvert(const Image& source, Image& result, int startRow, int endRow);
-void applyBoxBlur(const Image& source, Image& result, int startRow, int endRow, int radius = 3);
-void applyFilter(FilterType filter, const Image& source, Image& result,
-                 int startRow, int endRow, int blurRadius = 3);
-
 struct Task {
+    int number;
     int startRow;
     int endRow;
 };
 
-int main() {
-    constexpr int imageHeight = 1080;
-    constexpr int rowsPerTask = 54;
-    constexpr int workerCount = 4;
+void printTaskStatus(std::mutex& consoleMutex, int workerId, const Task& task, const char* status) {
+    std::lock_guard<std::mutex> lock(consoleMutex);
+    std::cout << "Поток " << workerId + 1 << ": " << status << " задание " << task.number
+              << " (строки " << task.startRow << "-" << task.endRow - 1 << ")" << std::endl;
+}
 
-    BlockingQueue<Task> tasks;
-    std::mutex consoleMutex;
-    std::vector<std::vector<Task>> completed(workerCount);
-    std::vector<std::thread> workers;
-
-    for (int id = 0; id < workerCount; ++id) {
-        workers.emplace_back([&, id] {
-            Task task{};
-            while (tasks.pop(task)) {
-                const int taskNumber = task.startRow / rowsPerTask + 1;
-                {
-                    std::lock_guard<std::mutex> lock(consoleMutex);
-                    std::cout << "Worker " << id + 1 << " START task " << taskNumber
-                              << " (rows " << task.startRow << "-" << task.endRow - 1 << ")" << std::endl;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                completed[id].push_back(task);
-                {
-                    std::lock_guard<std::mutex> lock(consoleMutex);
-                    std::cout << "Worker " << id + 1 << " DONE  task " << taskNumber
-                              << " (rows " << task.startRow << "-" << task.endRow - 1 << ")" << std::endl;
-                }
-            }
-        });
+int main(int argc, char* argv[]) {
+    if (argc != 4) {
+        std::cerr << "Использование: image_processor <входной файл> <результат.png> <grayscale|invert|blur>\n";
+        std::cerr << "Фильтры: grayscale - оттенки серого, invert - инверсия, blur - размытие\n";
+        return 1;
     }
-
-    for (int start = 0; start < imageHeight; start += rowsPerTask) {
-        tasks.push(Task{start, std::min(start + rowsPerTask, imageHeight)});
+    const std::string filterName = argv[3];
+    FilterType filter;
+    if (filterName == "grayscale") {
+        filter = FilterType::Grayscale;
+    } else if (filterName == "invert") {
+        filter = FilterType::Invert;
+    } else if (filterName == "blur") {
+        filter = FilterType::BoxBlur;
+    } else {
+        std::cerr << "Ошибка: неизвестный фильтр " << filterName << ". нужно выбрать что-то из grayscale, invert или blur\n";
+        return 1;
     }
-    tasks.close();
-
-    for (auto& worker : workers) worker.join();
-
-    std::vector<int> visits(imageHeight, 0);
-    for (int id = 0; id < workerCount; ++id) {
-        std::cout << "Worker " << id + 1 << ": " << completed[id].size() << " tasks\n";
-        for (const Task& task : completed[id]) {
-            for (int row = task.startRow; row < task.endRow; ++row) ++visits[row];
+    try {
+        const Image source = loadImage(argv[1]);
+        if (source.height != 1080) {
+            std::cerr << "Ошибка: высота изображения должна быть 1080 пикселей. получено: " << source.height << "\n";
+            return 1;
         }
+        Image result = Image::createEmpty(source.width, source.height, source.channels);
+        constexpr int taskCount = 20;
+        constexpr int workerCount = 4;
+        BlockingQueue<Task> tasks;
+        std::mutex consoleMutex;
+        std::mutex errorMutex;
+        std::exception_ptr error;
+        std::vector<std::thread> workers;
+        try {
+            for (int id = 0; id < workerCount; ++id) {
+                workers.emplace_back([&, id] {
+                    Task task{};
+                    while (tasks.pop(task)) {
+                        try {
+                            printTaskStatus(consoleMutex, id, task, "начал");
+                            applyFilter(filter, source, result, task.startRow, task.endRow);
+                            printTaskStatus(consoleMutex, id, task, "завершил");
+                        } catch (...) {
+                            std::lock_guard<std::mutex> lock(errorMutex);
+                            if (!error) {
+                                error = std::current_exception();
+                            }
+                        }
+                    }
+                });
+            }
+            for (int i = 0; i < taskCount; ++i) {
+                const int start = static_cast<int>(static_cast<long long>(i) * source.height / taskCount);
+                const int end = static_cast<int>(static_cast<long long>(i + 1) * source.height / taskCount);
+                tasks.push(Task{i + 1, start, end});
+            }
+        } catch (...) {
+            tasks.close();
+            for (auto& worker : workers) {
+                worker.join();
+            }
+            throw;
+        }
+        tasks.close();
+        for (auto& worker : workers) {
+            worker.join();
+        }
+        if (error) {
+            std::rethrow_exception(error);
+        }
+        saveImagePng(argv[2], result);
+        std::cout << "Результат сохранён: " << argv[2] << "\n";
+    } catch (const std::exception& e) {
+        std::cerr << "Ошибка: " << e.what() << "\n";
+        return 1;
     }
-    if (std::all_of(visits.begin(), visits.end(), [](int n) { return n == 1; })) {
-        std::cout << "OK: every row was processed exactly once.\n";
-        return 0;
-    }
-    std::cerr << "Error: some rows were missed or processed more than once.\n";
-    return 1;
+    return 0;
 }

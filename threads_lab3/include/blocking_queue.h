@@ -11,7 +11,9 @@ public:
     bool push(T item) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (closed_) return false;
+            if (closed_) {
+                return false;
+            }
             queue_.push(std::move(item));
         }
         ready_.notify_one();
@@ -21,7 +23,9 @@ public:
     bool pop(T& item) {
         std::unique_lock<std::mutex> lock(mutex_);
         ready_.wait(lock, [this] { return closed_ || !queue_.empty(); });
-        if (queue_.empty()) return false;
+        if (queue_.empty()) {
+            return false;
+        }
         item = std::move(queue_.front());
         queue_.pop();
         return true;

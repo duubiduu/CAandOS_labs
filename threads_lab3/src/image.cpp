@@ -21,7 +21,7 @@ std::size_t Image::index(int row, int col) const {
 
 Image Image::createEmpty(int width, int height, int channels) {
     if (width <= 0 || height <= 0 || channels <= 0 || channels > 4) {
-        throw std::invalid_argument("Invalid image dimensions or channel count");
+        throw std::invalid_argument("Недопустимые размеры изображения или количество каналов");
     }
 
     Image img;
@@ -44,7 +44,7 @@ Image loadImage(const std::string& path) {
     unsigned char* raw = stbi_load(path.c_str(), &width, &height, &channels, 0);
     if (!raw) {
         throw std::runtime_error(
-            "Failed to load image '" + path + "': " + stbi_failure_reason());
+            "Не удалось загрузить изображение '" + path + "'. ошибка из библиотеки stb: " + stbi_failure_reason());
     }
 
     std::unique_ptr<unsigned char, decltype(&stbi_image_free)> guard(
@@ -66,10 +66,10 @@ Image loadImage(const std::string& path) {
 
 void saveImagePng(const std::string& path, const Image& image) {
     if (image.empty()) {
-        throw std::invalid_argument("Cannot save an empty image");
+        throw std::invalid_argument("Нельзя сохранить пустое изображение");
     }
     if (image.channels < 1 || image.channels > 4) {
-        throw std::invalid_argument("Unsupported channel count");
+        throw std::invalid_argument("Неподдерживаемое количество каналов изображения");
     }
 
     const std::size_t expectedSize =
@@ -77,7 +77,7 @@ void saveImagePng(const std::string& path, const Image& image) {
         static_cast<std::size_t>(image.height) *
         static_cast<std::size_t>(image.channels);
     if (image.data.size() != expectedSize) {
-        throw std::invalid_argument("Image buffer size does not match dimensions");
+        throw std::invalid_argument("Размер массива пикселей не соответствует размерам изображения");
     }
 
     const int stride = image.width * image.channels;
@@ -90,6 +90,6 @@ void saveImagePng(const std::string& path, const Image& image) {
         stride);
 
     if (!ok) {
-        throw std::runtime_error("Failed to save PNG image to '" + path + "'");
+        throw std::runtime_error("Не удалось сохранить изображение PNG в файл '" + path + "'");
     }
 }

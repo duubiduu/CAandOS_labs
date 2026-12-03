@@ -24,13 +24,11 @@ void applyBoxBlur(
     const Image& source,
     Image& result,
     int startRow,
-    int endRow,
-    int radius = 3);
+    int endRow);
 
 void applyFilter(
     FilterType filter,
     const Image& source,
     Image& result,
     int startRow,
-    int endRow,
-    int blurRadius = 3);
+    int endRow);

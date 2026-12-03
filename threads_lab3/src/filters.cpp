@@ -8,16 +8,16 @@
 
 namespace {
 
-bool validateAndClampRows(
+constexpr int blurRadius = 3;
+
+void validateImages(
     const Image& source,
-    const Image& result,
-    int& startRow,
-    int& endRow) {
+    const Image& result) {
     if (source.empty()) {
-        throw std::invalid_argument("Source image is empty");
+        throw std::invalid_argument("Исходное изображение пустое");
     }
     if (source.channels < 1 || source.channels > 4) {
-        throw std::invalid_argument("Unsupported channel count");
+        throw std::invalid_argument("Неподдерживаемое количество каналов изображения");
     }
 
     const std::size_t expectedSize =
@@ -25,18 +25,14 @@ bool validateAndClampRows(
         static_cast<std::size_t>(source.height) *
         static_cast<std::size_t>(source.channels);
     if (source.data.size() != expectedSize) {
-        throw std::invalid_argument("Source image buffer size does not match dimensions");
+        throw std::invalid_argument("Размер массива пикселей исходного изображения не соответствует его размерам");
     }
     if (source.width != result.width ||
         source.height != result.height ||
         source.channels != result.channels ||
         source.data.size() != result.data.size()) {
-        throw std::invalid_argument("Source and result image buffers do not match");
+        throw std::invalid_argument("Размеры исходного изображения и изображения для результата не совпадают");
     }
-
-    startRow = std::clamp(startRow, 0, source.height);
-    endRow = std::clamp(endRow, startRow, source.height);
-    return startRow < endRow;
 }
 
 }
@@ -46,9 +42,7 @@ void applyGrayscale(
     Image& result,
     int startRow,
     int endRow) {
-    if (!validateAndClampRows(source, result, startRow, endRow)) {
-        return;
-    }
+    validateImages(source, result);
 
     const int width = source.width;
     const int channels = source.channels;
@@ -87,9 +81,7 @@ void applyInvert(
     Image& result,
     int startRow,
     int endRow) {
-    if (!validateAndClampRows(source, result, startRow, endRow)) {
-        return;
-    }
+    validateImages(source, result);
 
     const int width = source.width;
     const int channels = source.channels;
@@ -115,33 +107,20 @@ void applyBoxBlur(
     const Image& source,
     Image& result,
     int startRow,
-    int endRow,
-    int radius) {
-    if (radius < 0) {
-        throw std::invalid_argument("Blur radius must be non-negative");
-    }
-    if (!validateAndClampRows(source, result, startRow, endRow)) {
-        return;
-    }
+    int endRow) {
+    validateImages(source, result);
 
     const int width = source.width;
     const int height = source.height;
     const int channels = source.channels;
 
-    if (radius == 0) {
-        const auto begin = static_cast<std::ptrdiff_t>(source.index(startRow, 0));
-        const auto end = static_cast<std::ptrdiff_t>(source.index(endRow, 0));
-        std::copy(source.data.begin() + begin, source.data.begin() + end, result.data.begin() + begin);
-        return;
-    }
-
     for (int row = startRow; row < endRow; ++row) {
-        const int y0 = std::max(0, row - radius);
-        const int y1 = std::min(height - 1, row + radius);
+        const int y0 = std::max(0, row - blurRadius);
+        const int y1 = std::min(height - 1, row + blurRadius);
 
         for (int col = 0; col < width; ++col) {
-            const int x0 = std::max(0, col - radius);
-            const int x1 = std::min(width - 1, col + radius);
+            const int x0 = std::max(0, col - blurRadius);
+            const int x1 = std::min(width - 1, col + blurRadius);
 
             std::int64_t sums[4] = {0, 0, 0, 0};
             const std::int64_t count =
@@ -171,8 +150,7 @@ void applyFilter(
     const Image& source,
     Image& result,
     int startRow,
-    int endRow,
-    int blurRadius) {
+    int endRow) {
     switch (filter) {
         case FilterType::Grayscale:
             applyGrayscale(source, result, startRow, endRow);
@@ -181,9 +159,9 @@ void applyFilter(
             applyInvert(source, result, startRow, endRow);
             break;
         case FilterType::BoxBlur:
-            applyBoxBlur(source, result, startRow, endRow, blurRadius);
+            applyBoxBlur(source, result, startRow, endRow);
             break;
         default:
-            throw std::invalid_argument("Unknown filter type");
+            throw std::invalid_argument("Неизвестный тип фильтра");
     }
 }
