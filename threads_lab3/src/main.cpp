@@ -7,6 +7,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <chrono>
 
 struct Task {
     int number;
@@ -59,6 +60,11 @@ int main(int argc, char* argv[]) {
                     while (tasks.pop(task)) {
                         try {
                             printTaskStatus(consoleMutex, id, task, "начал");
+
+                            // if (id == 1) {
+                            //     std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                            // }
+
                             applyFilter(filter, source, result, task.startRow, task.endRow);
                             printTaskStatus(consoleMutex, id, task, "завершил");
                         } catch (...) {
